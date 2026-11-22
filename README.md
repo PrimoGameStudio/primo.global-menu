@@ -145,6 +145,38 @@ be enabled with:
 
 `0` (the default) leaves refresh purely event-driven.
 
+## Shortcut hints
+
+When a menu item carries a keyboard accelerator, the bar shows it dimmed in a
+right-hand column of the menu, macOS-style (`Save…` … `Ctrl+Shift+S`). Hints
+are taken from three sources, whichever the extraction path exposes:
+
+- accelerator text after a tab in the item's label (`Open\tCtrl+O`) — GTK3,
+  AT-SPI and harvested menus;
+- the dbusmenu `shortcut` property, e.g. `["<Control>o"]` or
+  `["Ctrl", "+", "O"]`;
+- an AT-SPI action's key binding.
+
+Single-key GTK spellings are normalized to the same form on Linux: `<Primary>`
+and `<Control>` become `Ctrl`, modifiers are ordered `Ctrl+Alt+Shift+Super`,
+and the key is capitalized (`<Primary><Shift>s` → `Ctrl+Shift+S`). Hints with
+more than one key — compound keys like `Ctrl+Page Down` or sequences like
+`Ctrl+K, Ctrl+C` — are shown verbatim so no part of them is lost. Underscore
+mnemonics (`_File`) are access keys rather than full shortcuts and are not
+shown as hints.
+
+Hints are informational only. The open menu holds a focus grab, so pressing
+the displayed combination does not activate the item while the menu is open;
+dismiss the menu first, or click the item.
+
+They are on by default. To hide them, set this in the widget's `shell.json`
+entry (alongside `tintMonochromeIcons`):
+
+```json
+// ~/.config/omarchy/shell.json — under bar.layout.<section>
+{ "id": "primo.global-menu", "showShortcuts": false }
+```
+
 ## Icon tinting
 
 Monochrome icons can be recolored with the active Omarchy theme accent. It is

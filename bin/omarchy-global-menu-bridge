@@ -351,6 +351,135 @@ def clean_menu_label(label):
     return text.replace("_", "")
 
 
+# Shortcut hints. The label is still cleaned by clean_menu_label() exactly as
+# before; these helpers recover the accelerator text it used to discard and
+# bring toolkit-specific spellings into one display format.
+_ACCEL_MODIFIER_NAMES = {
+    "primary": "Ctrl",
+    "control": "Ctrl",
+    "ctrl": "Ctrl",
+    "shift": "Shift",
+    "alt": "Alt",
+    "super": "Super",
+    "hyper": "Hyper",
+    "meta": "Super",
+    "mod1": "Alt",
+    "mod4": "Super",
+}
+_ACCEL_MODIFIER_ORDER = ("Ctrl", "Alt", "Shift", "Super", "Hyper")
+_ACCEL_KEY_NAMES = {
+    "space": "Space",
+    "spacebar": "Space",
+    "return": "Enter",
+    "enter": "Enter",
+    "esc": "Esc",
+    "escape": "Esc",
+    "plus": "Plus",
+    "add": "Plus",
+    "minus": "Minus",
+    "subtract": "Minus",
+    "tab": "Tab",
+    "backspace": "Backspace",
+    "delete": "Del",
+    "del": "Del",
+    "home": "Home",
+    "end": "End",
+    "pageup": "PageUp",
+    "pagedown": "PageDown",
+    "up": "Up",
+    "down": "Down",
+    "left": "Left",
+    "right": "Right",
+}
+
+
+def split_label_accel(raw_label):
+    """Return (clean_label, normalized_accelerator) for a raw menu label.
+
+    GTK and AT-SPI labels sometimes carry the shortcut after a tab
+    ("Open\\tCtrl+O"). clean_menu_label() has always dropped that part; keep
+    it here, normalized, so the widget can render it as a hint instead.
+    """
+    text = str(raw_label or "")
+    label, sep, accel = text.partition("\t")
+    return clean_menu_label(label), normalize_shortcut(accel) if sep else ""
+
+
+def normalize_shortcut(raw):
+    """Normalize a GTK/dbusmenu/AT-SPI shortcut into 'Ctrl+Shift+S' style.
+
+    Accepts GTK accel strings ("<Control><Shift>s"), dbusmenu shortcut arrays
+    (["<Control>o"], ["Ctrl", "+", "O"]) and AT-SPI key bindings. Single-key
+    accelerators get ordered modifiers and a capitalized key. Multi-key
+    values (compound keys like "Page Down" or sequences like "Ctrl+K, Ctrl+C")
+    are returned verbatim so no part of the hint is lost. An empty string
+    means no usable hint.
+    """
+    if isinstance(raw, str):
+        text = raw.strip()
+    elif isinstance(raw, (list, tuple)):
+        parts = [str(p or "").strip() for p in raw]
+        parts = [p for p in parts if p]
+        if not parts:
+            return ""
+        # GTK-style elements already carry the whole binding ("<Control>o");
+        # split-style elements are joined with "+" ("Ctrl", "+", "O").
+        text = "".join(parts) if any("<" in p for p in parts) else "+".join(parts)
+    else:
+        return ""
+    if not text:
+        return ""
+
+    modifiers = set()
+    keys = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch in "+ \t":
+            i += 1
+            continue
+        if ch == "<":
+            end = text.find(">", i + 1)
+            if end < 0:
+                token = text[i + 1:]
+                i = len(text)
+            else:
+                token = text[i + 1:end]
+                i = end + 1
+        else:
+            j = i
+            while j < len(text) and text[j] not in "+< \t":
+                j += 1
+            token = text[i:j]
+            i = j
+        if not token:
+            continue
+        name = _ACCEL_MODIFIER_NAMES.get(token.lower())
+        if name:
+            modifiers.add(name)
+        elif token not in keys:
+            keys.append(token)
+    if not keys:
+        return ""
+
+    # Only a single-key accelerator can be safely reformatted. A compound key
+    # ("Page Down") or a sequence ("Ctrl+K, Ctrl+C") has several key tokens;
+    # keeping the original text is better than silently dropping all but the
+    # last one.
+    if len(keys) != 1:
+        return text
+
+    key = keys[0]
+    if len(key) == 1 and key.isalpha():
+        key = key.upper()
+    elif key.lower() in _ACCEL_KEY_NAMES:
+        key = _ACCEL_KEY_NAMES[key.lower()]
+    elif key.lower().startswith("f") and key[1:].isdigit():
+        key = "F" + key[1:]
+    ordered = [m for m in _ACCEL_MODIFIER_ORDER if m in modifiers]
+    return "+".join(ordered + [key])
+
+
 # ---------------------------------------------------------------------------
 # org.gtk.Menus extraction (step 2 of the cascade)
 #
@@ -712,7 +841,7 @@ class GtkMenuExtractor:
         states = _action_state_map(conn, name, app_path)
 
         def describe_action(attrs):
-            """(label, action_name, target, enabled, hidden) for an item."""
+            """(label, accel, action_name, target, enabled, hidden) for an item."""
             action = attrs.get("action")
             enabled = attrs.get("enabled", True)
             hidden = False
@@ -726,8 +855,10 @@ class GtkMenuExtractor:
                     hidden = not known
                 if known:
                     enabled = bool(states[base][0])
+            label, accel = split_label_accel(attrs.get("label", ""))
             return (
-                clean_menu_label(attrs.get("label", "")),
+                label,
+                accel,
                 action,
                 attrs.get("target"),
                 enabled,
@@ -760,6 +891,7 @@ class GtkMenuExtractor:
                 "enabled": False,
                 "icon": "",
                 "checkState": "none",
+                "shortcut": "",
                 "action": None,
             }
 
@@ -780,7 +912,7 @@ class GtkMenuExtractor:
                 if mid != menu_id:
                     continue
                 for attrs in attrs_list:
-                    label, action, target, enabled, hidden = describe_action(attrs)
+                    label, shortcut, action, target, enabled, hidden = describe_action(attrs)
                     sub = attrs.get(":submenu")
                     if sub:
                         sg, sm = sub
@@ -793,6 +925,7 @@ class GtkMenuExtractor:
                                 "enabled": enabled,
                                 "icon": "",
                                 "checkState": "none",
+                                "shortcut": shortcut,
                                 "action": action_action(action, target) if action else None,
                                 "items": children,
                             }
@@ -817,6 +950,7 @@ class GtkMenuExtractor:
                             "enabled": enabled,
                             "icon": "",
                             "checkState": "none",
+                            "shortcut": shortcut,
                             "action": action_action(action, target) if action else None,
                         }
                     )
@@ -828,7 +962,7 @@ class GtkMenuExtractor:
                 continue  # the root menubar is menu (0, 0); other menus in
                 # group 0 are section menus referenced from it
             for attrs in attrs_list:
-                label, action, target, enabled, hidden = describe_action(attrs)
+                label, shortcut, action, target, enabled, hidden = describe_action(attrs)
                 link = attrs.get(":submenu")
                 if link:
                     sg, sm = link
@@ -840,6 +974,7 @@ class GtkMenuExtractor:
                             "enabled": enabled,
                             "icon": "",
                             "checkState": "none",
+                            "shortcut": shortcut,
                             "action": action_action(action, target) if action else None,
                             "items": build_menu(sg, sm),
                         }
@@ -864,6 +999,7 @@ class GtkMenuExtractor:
                                 "enabled": entry["enabled"],
                                 "icon": "",
                                 "checkState": "none",
+                                "shortcut": entry.get("shortcut", ""),
                                 "action": entry.get("action"),
                                 "items": items,
                             }
@@ -881,6 +1017,7 @@ class GtkMenuExtractor:
                             "enabled": enabled,
                             "icon": "",
                             "checkState": "none",
+                            "shortcut": shortcut,
                             "action": action_action(action, target),
                         }
                     ]
@@ -892,6 +1029,7 @@ class GtkMenuExtractor:
                         "enabled": enabled,
                         "icon": "",
                         "checkState": "none",
+                        "shortcut": shortcut,
                         "action": action_action(action, target) if action else None,
                         "items": items,
                     }
@@ -1017,6 +1155,7 @@ class DbusMenuExtractor:
                 "enabled": False,
                 "icon": "",
                 "checkState": "none",
+                "shortcut": "",
                 "action": None,
             }
 
@@ -1030,7 +1169,8 @@ class DbusMenuExtractor:
             items_out = []
             for child in node[2]:
                 cid, cprops, cchildren = child
-                label = clean_menu_label(str(cprops.get("label") or ""))
+                label, accel = split_label_accel(cprops.get("label") or "")
+                shortcut = normalize_shortcut(cprops.get("shortcut")) or accel
                 itype = str(cprops.get("type") or "normal")
                 if not cprops.get("visible", True):
                     continue
@@ -1049,6 +1189,7 @@ class DbusMenuExtractor:
                             "enabled": enabled,
                             "icon": str(cprops.get("icon-name") or ""),
                             "checkState": "none",
+                            "shortcut": shortcut,
                             "action": action_for(cid),
                             "items": build_menu(child, depth + 1),
                         }
@@ -1071,6 +1212,7 @@ class DbusMenuExtractor:
                         "enabled": enabled,
                         "icon": str(cprops.get("icon-name") or ""),
                         "checkState": check,
+                        "shortcut": shortcut,
                         "action": action_for(cid),
                     }
                 )
@@ -1082,7 +1224,8 @@ class DbusMenuExtractor:
             cid, cprops, _ = child
             if not cprops.get("visible", True):
                 continue
-            label = clean_menu_label(str(cprops.get("label") or ""))
+            label, accel = split_label_accel(cprops.get("label") or "")
+            shortcut = normalize_shortcut(cprops.get("shortcut")) or accel
             if not label and not cprops.get("children-display"):
                 # A separator at the root belongs to a flat menu, not a menubar.
                 continue
@@ -1096,6 +1239,7 @@ class DbusMenuExtractor:
                     "enabled": bool(cprops.get("enabled", True)),
                     "icon": str(cprops.get("icon-name") or ""),
                     "checkState": "none",
+                    "shortcut": shortcut,
                     "action": action_for(cid),
                     "items": build_menu(child),
                 }
@@ -1334,8 +1478,18 @@ class AtspiMenuExtractor:
         path.reverse()
         return path
 
-    def _clean_label(self, label):
-        return clean_menu_label(label)
+    @staticmethod
+    def _key_binding(acc):
+        """Normalized accelerator from an accessible's Action key binding.
+
+        Menu items expose their "click" action at index 0; reading just that
+        one keeps this to a single AT-SPI round trip per item on rebuild.
+        """
+        try:
+            binding = acc.get_key_binding(0)
+            return normalize_shortcut(binding) if binding else ""
+        except Exception:  # noqa: BLE001
+            return ""
 
     def _extract_children(self, parent_acc, prefix, base_path, depth=0):
         """Convert a menu's child accessibles into snapshot items."""
@@ -1375,13 +1529,15 @@ class AtspiMenuExtractor:
                         "enabled": False,
                         "icon": "",
                         "checkState": "none",
+                        "shortcut": "",
                         "action": None,
                     }
                 )
                 continue
             if role not in self._ITEM_ROLES:
                 continue
-            label = self._clean_label(self._name(child))
+            label, accel = split_label_accel(self._name(child))
+            shortcut = accel or self._key_binding(child)
             if not label:
                 continue
             item_path = base_path + [i]
@@ -1430,6 +1586,7 @@ class AtspiMenuExtractor:
                         "enabled": self._enabled(child),
                         "icon": "",
                         "checkState": self._checkstate(child),
+                        "shortcut": shortcut,
                         "action": None,
                         "items": self._extract_children(submenu, prefix, submenu_path, depth + 1),
                     }
@@ -1443,6 +1600,7 @@ class AtspiMenuExtractor:
                     "enabled": self._enabled(child),
                     "icon": "",
                     "checkState": self._checkstate(child),
+                    "shortcut": shortcut,
                     "action": {"kind": "atspi", "app": self.found[0].get_name() or "", "pid": self.pid, "index": item_path},
                 }
             )
@@ -1720,7 +1878,7 @@ class PopoverHarvester:
             if child is None:
                 continue
             role = self._role(child)
-            label = clean_menu_label(self._name(child))
+            label, accel = split_label_accel(self._name(child))
             if role == "ATSPI_ROLE_SEPARATOR":
                 items.append(
                     {
@@ -1730,6 +1888,7 @@ class PopoverHarvester:
                         "enabled": False,
                         "icon": "",
                         "checkState": "none",
+                        "shortcut": "",
                         "action": None,
                     }
                 )
@@ -1743,6 +1902,7 @@ class PopoverHarvester:
                 "enabled": True,
                 "icon": "",
                 "checkState": "none",
+                "shortcut": accel,
                 "action": None,
             }
             try:
@@ -1822,6 +1982,7 @@ class PopoverHarvester:
                     "enabled": True,
                     "icon": "",
                     "checkState": "none",
+                    "shortcut": "",
                     "action": None,
                     "items": items,
                 }
@@ -1896,6 +2057,21 @@ def normalize_menus(menubar):
     return menubar
 
 
+def ensure_shortcut_fields(menubar):
+    """Give every item a `shortcut` key so the snapshot schema is stable.
+
+    The fallback menus are assembled from direct dict literals that predate
+    hints; fill the field in here instead of repeating it in every builder.
+    The extraction paths already set it.
+    """
+    for item in menubar or []:
+        if not isinstance(item, dict):
+            continue
+        item.setdefault("shortcut", "")
+        if item.get("type") == "menu":
+            ensure_shortcut_fields(item.get("items"))
+
+
 class SnapshotBuilder:
     def __init__(self, win):
         self.win = win
@@ -1913,7 +2089,7 @@ class SnapshotBuilder:
         self.counter += 1
         return f"{prefix}.{self.counter}"
 
-    def item(self, menu_prefix, label, action=None, enabled=True, icon="", check="none"):
+    def item(self, menu_prefix, label, action=None, enabled=True, icon="", check="none", shortcut=""):
         return {
             "id": self.nid(menu_prefix),
             "label": label,
@@ -1921,11 +2097,12 @@ class SnapshotBuilder:
             "enabled": enabled,
             "icon": icon,
             "checkState": check,
+            "shortcut": shortcut,
             "action": action,
         }
 
     def separator(self, menu_prefix):
-        return {"id": self.nid(menu_prefix), "label": "", "type": "separator", "enabled": False, "icon": "", "checkState": "none", "action": None}
+        return {"id": self.nid(menu_prefix), "label": "", "type": "separator", "enabled": False, "icon": "", "checkState": "none", "shortcut": "", "action": None}
 
     def hypr(self, lua_expr):
         # Lua dispatcher expression for this Hyprland (0.55+ lua config API),
@@ -2260,6 +2437,7 @@ class SnapshotBuilder:
     def build(self):
         snapshot = self._build()
         ensure_app_separator(snapshot.get("menubar"), self)
+        ensure_shortcut_fields(snapshot.get("menubar"))
         return snapshot
 
 
@@ -2386,6 +2564,7 @@ def ensure_app_separator(menubar, builder=None):
             "enabled": False,
             "icon": "",
             "checkState": "none",
+            "shortcut": "",
             "action": None,
             "items": [],
         },

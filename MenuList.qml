@@ -20,6 +20,10 @@ Item {
   // Propagated from the bar widget and to nested submenu lists: only symbolic
   // icons are recolored, so colored app icons keep their own palette.
   property bool tintMonochromeIcons: false
+  // Keyboard shortcut hints, when the bridge found one for an item. Shared,
+  // right-aligned column so the hints line up across the rows of a menu.
+  property bool showShortcuts: true
+  property int shortcutWidth: 0
   property string fontFamily: Style.font.family
   property color foreground: Color.popups.text
   property color dimColor: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.55)
@@ -134,6 +138,7 @@ Item {
     if (String(item.icon || "") !== "") w += root.iconSize + root.itemSpacing
     w += root.measure(item.label)
     if (item.type === "menu" && item.items && item.items.length > 0) w += root.chevronWidth + root.itemSpacing
+    if (root.showShortcuts && String(item.shortcut || "") !== "") w += root.shortcutWidth + root.itemSpacing
     return w
   }
 
@@ -145,12 +150,26 @@ Item {
     metrics.font.family = root.fontFamily
     metrics.font.pixelSize = Style.font.bodySmall
     var items = root.items || []
+    // Measure all hints first: contentWidthFor() reserves the shared column,
+    // so the widest hint sets the column width for every row in this menu.
+    var maxShortcut = 0
+    if (root.showShortcuts) {
+      for (var s = 0; s < items.length; s++) {
+        var hint = String(items[s].shortcut || "")
+        if (hint !== "") maxShortcut = Math.max(maxShortcut, root.measure(hint))
+      }
+    }
+    // Rendered glyphs run a hair wider than TextMetrics reports. Labels get
+    // measureSafety below; hints need it here too, or a fraction of a pixel
+    // of under-measurement elides the first character of the hint.
+    root.shortcutWidth = maxShortcut > 0 ? maxShortcut + root.measureSafety : 0
     var widest = 0
     for (var i = 0; i < items.length; i++) widest = Math.max(widest, root.contentWidthFor(items[i]))
     root.listWidth = Math.max(root.minWidth, Math.min(root.maxWidth, widest + root.rowPaddingX * 2 + root.measureSafety))
   }
 
   onFontFamilyChanged: root.recomputeWidth()
+  onShowShortcutsChanged: root.recomputeWidth()
   onItemsChanged: {
     root.hoveredRows = 0
     root.activeFlyoutRow = null
@@ -233,6 +252,7 @@ Item {
       readonly property string checkState: String(item.checkState || "none")
       readonly property bool hasIndicator: checkState !== "none"
       readonly property bool hasIcon: String(item.icon || "") !== ""
+      readonly property bool hasShortcut: root.showShortcuts && String(item.shortcut || "") !== ""
       readonly property bool tintIcon: root.tintMonochromeIcons && row.hasIcon
         && root.iconIsMonochrome(row.item.icon)
 
@@ -240,6 +260,7 @@ Item {
         + (row.hasIndicator ? root.indicatorSize + root.itemSpacing : 0)
         + (row.hasIcon ? root.iconSize + root.itemSpacing : 0)
       readonly property real rightReserved: root.rowPaddingX
+        + (row.hasShortcut ? root.shortcutWidth + root.itemSpacing : 0)
         + (row.isSubmenu ? root.chevronWidth + root.itemSpacing : 0)
 
       property bool hovered: false
@@ -317,6 +338,21 @@ Item {
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
         elide: Text.ElideRight
+      }
+
+      Text {
+        visible: row.hasShortcut && !row.isSeparator
+        anchors.right: parent.right
+        anchors.rightMargin: root.rowPaddingX
+          + (row.isSubmenu ? root.chevronWidth + root.itemSpacing : 0)
+        width: root.shortcutWidth
+        anchors.verticalCenter: parent.verticalCenter
+        horizontalAlignment: Text.AlignRight
+        text: row.item.shortcut || ""
+        color: row.hovered ? root.selectedText : root.dimColor
+        opacity: row.hovered ? 0.85 : 1
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
       }
 
       Text {
@@ -450,6 +486,7 @@ Item {
             list.selectedText = root.selectedText
             list.separatorColor = root.separatorColor
             list.tintMonochromeIcons = root.tintMonochromeIcons
+            list.showShortcuts = root.showShortcuts
             list.items = flyout.submenuItems
             list.activated.connect(function(item) { root.activated(item) })
           }

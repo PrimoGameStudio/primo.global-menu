@@ -17,6 +17,10 @@ BarWidget {
   // asks for monochrome icons to follow the Omarchy theme accent.
   readonly property bool tintMonochromeIcons: setting("tintMonochromeIcons", false) === true
 
+  // Keyboard shortcut hints in menu rows. On by default; apps only provide
+  // them when their menu model/accessibility tree carries accelerator text.
+  readonly property bool showShortcuts: setting("showShortcuts", true) === true
+
   readonly property var dataLoaderItem: dataLoader.item
   readonly property var record: dataLoaderItem ? dataLoaderItem.record : null
   readonly property var menubar: dataLoaderItem ? dataLoaderItem.menubar : []
@@ -388,6 +392,7 @@ BarWidget {
         list.selectedText = Color.menu.selectedText
         list.separatorColor = Qt.rgba(Color.popups.text.r, Color.popups.text.g, Color.popups.text.b, 0.22)
         list.tintMonochromeIcons = root.tintMonochromeIcons
+        list.showShortcuts = root.showShortcuts
         list.items = (menuPopup.menu && menuPopup.menu.items) ? menuPopup.menu.items : []
         list.activated.connect(function(item) { root.activate(item) })
       }
