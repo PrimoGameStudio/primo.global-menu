@@ -45,7 +45,7 @@ The daemon walks a cascade for the focused window and uses the first hit:
 | source          | mechanism                                        |
 | --------------- | ------------------------------------------------ |
 | `org.gtk.Menus` | GTK3's exported menubar model                    |
-| `dbusmenu`      | `com.canonical.dbusmenu` (KDE/Electron apps)     |
+| `dbusmenu`      | `com.canonical.dbusmenu` (KDE/Electron apps, and Qt apps when the registrar is opted in) |
 | `at-spi`        | the accessibility tree (Qt, GTK4, Electron)      |
 | `harvest`       | title-bar popovers, opened to be read (opt-in)   |
 | `desktop-fallback` | `.desktop` actions + window operations        |
@@ -60,21 +60,36 @@ Streaming` and `Exit` as if they were File and Edit.
 
 ## The AppMenu.Registrar
 
-The daemon serves `com.canonical.AppMenu.Registrar` for the whole session.
-Two app classes only export a menu when something is listening for one:
+By default the daemon does **not** own `com.canonical.AppMenu.Registrar`. The
+name is session-global, and Qt apps react to it by exporting their menu over
+`com.canonical.dbusmenu` and hiding their own menubar. Whether an app's menubar
+disappears is a decision for its developers and users, not this plugin, so the
+bridge leaves the name alone and reads what apps expose through AT-SPI instead.
+Qt apps such as OBS Studio and VLC therefore keep their native menus; the bar
+shows their live menu via AT-SPI where one is exposed.
+
+A few apps only export a DBusMenu when a registrar is listening:
 
 - **Qt6/KDE** registers its window menu with a registrar, or with Plasma's
   `kded` appmenu module, and exports nothing when neither is present.
-- **LibreOffice** (GTK3 VCL) is a registrar client, and only hides its own
-  menubar once the registrar answers. Without one the app draws its menus and
-  the bar draws them again.
+- **LibreOffice** (GTK3 VCL) is a registrar client, and hides its own menubar
+  once a registrar answers.
 
-On a Plasma session the registrar is Plasma's. Elsewhere nobody owns the name,
-which is why these apps showed the fallback. If another registrar already owns
-it, the daemon logs that and carries on unchanged: it never displaces one.
+If you deliberately want those menus moved into the bar, opt in:
 
-Because LibreOffice hides its own menubar through GTK rather than the
-registrar, the setting that actually removes the duplicate is:
+```json
+// ~/.config/omarchy/global-menu.json
+{ "serveAppMenuRegistrar": true }
+```
+
+Restart the daemon for the change to take effect. Qt apps started afterwards
+hide their native menubars and the bridge serves their menus from the
+registrar. On a Plasma session the registrar is Plasma's; if another registrar
+already owns the name, the daemon logs that and carries on unchanged — it never
+displaces one.
+
+LibreOffice's `gtk-shell-shows-menubar=1` in `~/.config/gtk-3.0/settings.ini`
+is a separate, user-controlled choice; the plugin never sets it:
 
 ```ini
 # ~/.config/gtk-3.0/settings.ini
@@ -116,9 +131,9 @@ ZED_EXPERIMENTAL_A11Y=1 zeditor
 
 Every snapshot is normalized to put a `|` top-level item between the app menu
 and the rest of the strip (`App Name | File Edit …`). Extraction paths that
-don't produce an app menu of their own (including OBS's curated fallback) get
-one synthesized from the app's desktop entry, so the separator always lands
-after the app name rather than between `File` and `Edit`. Apps that already
+don't produce an app menu of their own (GTK, DBusMenu, AT-SPI and harvested
+menus) get one synthesized from the app's desktop entry, so the separator always
+lands after the app name rather than between `File` and `Edit`. Apps that already
 ship both an app menu and a native `|` item (Devpad) are left as-is. The strip
 therefore looks consistent regardless of the extraction source.
 
@@ -258,6 +273,8 @@ omarchy-global-menu-bridge activate --action-json '{"kind":"exec","command":"tru
   `Run`, `Window` and `Help` behave that way until the window has a project
   open. The harvest ends the menubar at that point rather than inventing
   entries.
-- While the daemon serves the registrar, apps that registered with it keep a
-  menu only as long as it runs. It restarts on failure, and it never takes the
-  name from a registrar that already owns it.
+- If `serveAppMenuRegistrar` is enabled, apps that registered with it keep a
+  menu only as long as the daemon runs. It restarts on failure, and it never
+  takes the name from a registrar that already owns it. Apps started while the
+  registrar is owned keep their own menubars hidden until they are restarted
+  after it is released.

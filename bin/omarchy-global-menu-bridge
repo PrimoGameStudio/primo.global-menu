@@ -48,6 +48,7 @@ _MENU_CONFIG_DEFAULTS = {
     "icon": "omarchy",
     "harvestMenus": False,
     "pollIntervalSec": 0.0,
+    "serveAppMenuRegistrar": False,
 }
 _menu_config_cache = {"mtime": None, "data": dict(_MENU_CONFIG_DEFAULTS)}
 
@@ -57,7 +58,7 @@ def load_menu_config():
 
     Reads ~/.config/omarchy/global-menu.json:
       {"fallbackName": "...", "fallbackIcon": "...", "harvestMenus": true,
-       "pollIntervalSec": 5}
+       "pollIntervalSec": 5, "serveAppMenuRegistrar": true}
 
     `harvestMenus` turns on the last-resort path that opens an app's title-bar
     menus to read them (see PopoverHarvester): it makes menus appear for apps
@@ -68,6 +69,13 @@ def load_menu_config():
     catch-all for apps that emit no change signal at all. 0 (the default)
     leaves refresh entirely event-driven. Snapshots that come back identical
     are not re-published, so polling is cheap for static menus.
+
+    `serveAppMenuRegistrar` lets this daemon own com.canonical.AppMenu.Registrar.
+    Qt apps react to that name by exporting their menu over DBusMenu and
+    *hiding their own menubar*, so it is off by default: an app's menubar is
+    the app developer's and user's choice, not this plugin's. Enable it only
+    if you deliberately want Qt/LibreOffice menus moved into the bar. Change
+    requires a daemon restart (systemctl --user restart omarchy-global-menu).
 
     Missing/corrupt file or empty values fall back to defaults. Mtime-cached
     so each snapshot build re-reads cheaply and edits apply live.
@@ -90,6 +98,8 @@ def load_menu_config():
                         data["icon"] = icon
                     if "harvestMenus" in parsed:
                         data["harvestMenus"] = parsed.get("harvestMenus") is True
+                    if "serveAppMenuRegistrar" in parsed:
+                        data["serveAppMenuRegistrar"] = parsed.get("serveAppMenuRegistrar") is True
                     if "pollIntervalSec" in parsed:
                         try:
                             interval = float(parsed.get("pollIntervalSec") or 0)
@@ -2188,119 +2198,6 @@ class SnapshotBuilder:
         ]
         return {"id": prefix, "label": cfg["name"], "type": "menu", "items": items}
 
-    def obs_file_menu(self):
-        prefix = "obs_file"
-        return {
-            "id": prefix,
-            "label": "File",
-            "type": "menu",
-            "items": [
-                self.item(prefix, "Settings", self.exec_cmd("obs --settings")),
-                self.separator(prefix),
-                self.item(prefix, "Close Window", self.hypr(f'hl.dsp.window.close({{ window = "address:{self.address}" }})')),
-                self.item(prefix, "Exit", self.hypr(f'hl.dsp.window.kill({{ window = "address:{self.address}" }})')),
-            ],
-        }
-
-    def obs_edit_menu(self):
-        prefix = "obs_edit"
-        return {
-            "id": prefix,
-            "label": "Edit",
-            "type": "menu",
-            "items": [
-                self.item(prefix, "Undo", None, enabled=False),
-                self.item(prefix, "Redo", None, enabled=False),
-                self.separator(prefix),
-                self.item(prefix, "Cut", None, enabled=False),
-                self.item(prefix, "Copy", None, enabled=False),
-                self.item(prefix, "Paste", None, enabled=False),
-                self.separator(prefix),
-                self.item(prefix, "Lock Preview", None, enabled=True),
-            ],
-        }
-
-    def obs_view_menu(self):
-        prefix = "obs_view"
-        return {
-            "id": prefix,
-            "label": "View",
-            "type": "menu",
-            "items": [
-                self.item(prefix, "Toggle Fullscreen", self.hypr('hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" })')),
-            ],
-        }
-
-    def obs_docks_menu(self):
-        prefix = "obs_docks"
-        return {
-            "id": prefix,
-            "label": "Docks",
-            "type": "menu",
-            "items": [
-                self.item(prefix, "Audio Mixer", None, enabled=True),
-                self.item(prefix, "Controls", None, enabled=True),
-                self.item(prefix, "Scene Transitions", None, enabled=True),
-                self.item(prefix, "Scenes", None, enabled=True),
-                self.item(prefix, "Sources", None, enabled=True),
-            ],
-        }
-
-    def obs_profile_menu(self):
-        prefix = "obs_profile"
-        return {
-            "id": prefix,
-            "label": "Profile",
-            "type": "menu",
-            "items": [
-                self.item(prefix, "New", None, enabled=True),
-                self.item(prefix, "Duplicate", None, enabled=True),
-                self.item(prefix, "Rename", None, enabled=True),
-                self.item(prefix, "Remove", None, enabled=True),
-            ],
-        }
-
-    def obs_scene_collection_menu(self):
-        prefix = "obs_sc"
-        return {
-            "id": prefix,
-            "label": "Scene Collection",
-            "type": "menu",
-            "items": [
-                self.item(prefix, "New", None, enabled=True),
-                self.item(prefix, "Duplicate", None, enabled=True),
-                self.item(prefix, "Rename", None, enabled=True),
-                self.item(prefix, "Remove", None, enabled=True),
-            ],
-        }
-
-    def obs_tools_menu(self):
-        prefix = "obs_tools"
-        return {
-            "id": prefix,
-            "label": "Tools",
-            "type": "menu",
-            "items": [
-                self.item(prefix, "Auto-Configuration Wizard", None, enabled=True),
-                self.item(prefix, "Scripts", None, enabled=True),
-            ],
-        }
-
-    def obs_help_menu(self):
-        prefix = "obs_help"
-        return {
-            "id": prefix,
-            "label": "Help",
-            "type": "menu",
-            "items": [
-                self.item(prefix, "Check for Updates", None, enabled=True),
-                self.item(prefix, "Log Files", None, enabled=True),
-                self.separator(prefix),
-                self.item(prefix, "About OBS Studio", self.exec_cmd("omarchy-launch-about")),
-            ],
-        }
-
-
     def _build(self):
         base = {
             "appId": self.app_id,
@@ -2343,20 +2240,6 @@ class SnapshotBuilder:
                 self.view_menu(),
                 self.window_menu(),
                 self.help_menu(),
-            ]
-            return base
-
-        if ("obs" in app_id_lower and "obsidian" not in app_id_lower) or ("studio" in app_id_lower and "obsidian" not in app_id_lower):
-            base["source"] = "curated-fallback"
-            base["menubar"] = [
-                self.obs_file_menu(),
-                self.obs_edit_menu(),
-                self.obs_view_menu(),
-                self.obs_docks_menu(),
-                self.obs_profile_menu(),
-                self.obs_scene_collection_menu(),
-                self.obs_tools_menu(),
-                self.obs_help_menu(),
             ]
             return base
 
@@ -2532,8 +2415,8 @@ def ensure_app_separator(menubar, builder=None):
 
     Some apps (Devpad) ship a native '|' top-level item; most others don't.
     Only the fallback paths synthesize an app menu, so real extraction paths
-    (and OBS's curated fallback) would otherwise start at 'File' and end up
-    with the injected separator between File and Edit. Make both guarantees
+    would otherwise start at 'File' and end up with the injected separator
+    between File and Edit. Make both guarantees
     here, after every build including all early returns:
 
       1. a real app menu at index 0, synthesized when the menubar lacks one;
@@ -2883,6 +2766,23 @@ class AppMenuRegistrar:
         return None
 
 
+def start_registrar_if_enabled():
+    """Own the AppMenu registrar only when the user explicitly opted in.
+
+    The name is session-global: the moment it is taken, Qt apps export their
+    menubar over DBusMenu and hide their own menubar, assuming a global bar
+    will draw it. That is an app/user decision, so the default is to leave
+    the name alone and let apps render their own menus.
+    """
+    if load_menu_config().get("serveAppMenuRegistrar") is not True:
+        log("AppMenu registrar disabled; apps keep their own menubars")
+        return None
+    registrar = AppMenuRegistrar()
+    if registrar.start():
+        return registrar
+    return None
+
+
 def _execute_gtk_action(action):
     """Fire a GTK action via org.freedesktop.Application.ActivateAction."""
     Gio, GLib = _gio_import()
@@ -3208,14 +3108,12 @@ def run_once():
 
 def run_daemon():
     global DEBUG, REGISTRAR  # noqa: F811
-    # Own com.canonical.AppMenu.Registrar before the first snapshot, so apps
-    # that need a listener register as they start and LibreOffice hides its
-    # own menubar from the outset. Losing to another registrar is fine.
-    registrar = AppMenuRegistrar()
-    if registrar.start():
+    # Only own com.canonical.AppMenu.Registrar when the user opted in. Taking
+    # the name makes Qt apps hide their own menubars, which is not a decision
+    # this plugin should make by default. Losing to another registrar is fine.
+    registrar = start_registrar_if_enabled()
+    if registrar is not None:
         REGISTRAR = registrar
-    else:
-        log("registrar unavailable; continuing without it")
     initial_window = active_window()
     snapshot = SnapshotBuilder(initial_window).build()
     write_snapshot(snapshot)
