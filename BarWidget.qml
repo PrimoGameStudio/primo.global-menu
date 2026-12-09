@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // macOS-style app menu bar: shows the focused window's menu strip (from the
@@ -189,7 +190,7 @@ BarWidget {
           anchors.fill: appIconImage
           visible: iconWrap.tintAppIcon
           property variant sourceItem: appIconImage
-          property color tintColor: Color.accent
+          property color tintColor: Commons.Color.accent
           // Qt 6 requires a preprocessed .qsb shader (built from
           // shaders/monochrome-tint.frag with the Qt Shader Baker).
           fragmentShader: Qt.resolvedUrl("shaders/monochrome-tint.frag.qsb")
@@ -200,8 +201,8 @@ BarWidget {
           visible: iconWrap.hasGlyph
           text: root.appIcon
           color: root.tintMonochromeIcons && iconWrap.hasGlyph
-            ? Color.accent
-            : (root.bar ? root.bar.barForeground : Color.foreground)
+            ? Commons.Color.accent
+            : (root.bar ? root.bar.barForeground : Commons.Color.foreground)
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.body
           renderType: Text.NativeRendering
@@ -232,7 +233,7 @@ BarWidget {
       // Empty menus (and the injected '|') are shown but inert: no hover pill,
       // no popup, dimmed text, like a disabled item in a native menubar.
       readonly property bool isEmpty: !entry.hasSubmenu && !entry.hasAction
-      readonly property color foregroundColor: root.bar ? root.bar.barForeground : Color.foreground
+      readonly property color foregroundColor: root.bar ? root.bar.barForeground : Commons.Color.foreground
       readonly property color dimColor: Qt.rgba(entry.foregroundColor.r, entry.foregroundColor.g, entry.foregroundColor.b, 0.55)
       readonly property bool isOpen: root.openIndex === entry.index
       readonly property bool highlighted: !entry.isEmpty && (entry.hovered || entry.isOpen)
@@ -254,7 +255,7 @@ BarWidget {
         text: entry.label
         color: entry.isEmpty
           ? entry.dimColor
-          : (entry.highlighted ? Color.menu.selectedText : entry.foregroundColor)
+          : (entry.highlighted ? Commons.Color.menu.selectedText : entry.foregroundColor)
         font.family: root.bar ? root.bar.fontFamily : Style.font.family
         font.pixelSize: Style.font.body
         renderType: Text.NativeRendering
@@ -364,8 +365,8 @@ BarWidget {
       BorderSurface {
         id: popupCard
         anchors.fill: parent
-        color: Color.popups.background
-        borderSpec: Border.localOrSurfaceSpec("popups", "border", Color.popups.border, Color.popups.border, Math.max(1, Style.space(1)))
+        color: Commons.Color.popups.background
+        borderSpec: Border.localOrSurfaceSpec("popups", "border", Commons.Color.popups.border, Commons.Color.popups.border, Math.max(1, Style.space(1)))
         padding: Style.space(4)
         radius: Style.cornerRadius
       }
@@ -387,10 +388,10 @@ BarWidget {
       function wireMenuList(list) {
         if (!list) return
         list.fontFamily = root.bar ? root.bar.fontFamily : Style.font.family
-        list.foreground = Color.popups.text
-        list.selectedBackground = Color.menu.selectedBackground
-        list.selectedText = Color.menu.selectedText
-        list.separatorColor = Qt.rgba(Color.popups.text.r, Color.popups.text.g, Color.popups.text.b, 0.22)
+        list.foreground = Commons.Color.popups.text
+        list.selectedBackground = Commons.Color.menu.selectedBackground
+        list.selectedText = Commons.Color.menu.selectedText
+        list.separatorColor = Qt.rgba(Commons.Color.popups.text.r, Commons.Color.popups.text.g, Commons.Color.popups.text.b, 0.22)
         list.tintMonochromeIcons = root.tintMonochromeIcons
         list.showShortcuts = root.showShortcuts
         list.items = (menuPopup.menu && menuPopup.menu.items) ? menuPopup.menu.items : []

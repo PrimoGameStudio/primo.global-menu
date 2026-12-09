@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // One vertical menu, rendered from the bridge snapshot schema (a list of
@@ -25,10 +26,10 @@ Item {
   property bool showShortcuts: true
   property int shortcutWidth: 0
   property string fontFamily: Style.font.family
-  property color foreground: Color.popups.text
+  property color foreground: Commons.Color.popups.text
   property color dimColor: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.55)
-  property color selectedBackground: Color.menu.selectedBackground
-  property color selectedText: Color.menu.selectedText
+  property color selectedBackground: Commons.Color.menu.selectedBackground
+  property color selectedText: Commons.Color.menu.selectedText
   property color separatorColor: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.22)
   property int rowHeight: Math.max(Style.space(26), Style.spacing.popupRowHeight)
   property int separatorHeight: Style.space(9)
@@ -320,7 +321,7 @@ Item {
         source: itemIcon
         visible: row.tintIcon
         colorization: 1.0
-        colorizationColor: Color.accent
+        colorizationColor: Commons.Color.accent
       }
 
       Text {
@@ -456,8 +457,8 @@ Item {
         BorderSurface {
           id: flyoutCard
           anchors.fill: parent
-          color: Color.popups.background
-          borderSpec: Border.localOrSurfaceSpec("popups", "border", Color.popups.border, Color.popups.border, Math.max(1, Style.space(1)))
+          color: Commons.Color.popups.background
+          borderSpec: Border.localOrSurfaceSpec("popups", "border", Commons.Color.popups.border, Commons.Color.popups.border, Math.max(1, Style.space(1)))
           padding: Style.space(4)
           radius: Style.cornerRadius
 
