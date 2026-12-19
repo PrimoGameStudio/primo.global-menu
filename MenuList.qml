@@ -333,6 +333,10 @@ Item {
         anchors.rightMargin: row.rightReserved
         anchors.verticalCenter: parent.verticalCenter
         text: row.item.label || ""
+        // Labels come from the focused app's accessibility tree / menu model.
+        // Render them literally: AutoText would parse e.g. an <img src=...>
+        // as rich text and fetch it from the network.
+        textFormat: Text.PlainText
         color: (row.isEmptyMenu || !row.isEnabled)
           ? root.dimColor
           : (row.hovered ? root.selectedText : root.foreground)
@@ -350,6 +354,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         horizontalAlignment: Text.AlignRight
         text: row.item.shortcut || ""
+        textFormat: Text.PlainText
         color: row.hovered ? root.selectedText : root.dimColor
         opacity: row.hovered ? 0.85 : 1
         font.family: root.fontFamily

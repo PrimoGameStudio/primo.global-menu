@@ -200,6 +200,7 @@ BarWidget {
           anchors.centerIn: parent
           visible: iconWrap.hasGlyph
           text: root.appIcon
+          textFormat: Text.PlainText
           color: root.tintMonochromeIcons && iconWrap.hasGlyph
             ? Commons.Color.accent
             : (root.bar ? root.bar.barForeground : Commons.Color.foreground)
@@ -253,6 +254,10 @@ BarWidget {
         id: labelText
         anchors.centerIn: parent
         text: entry.label
+        // Top-level labels are the focused app's own strings (incl. harvested
+        // title-bar buttons). PlainText only: AutoText rich-text parsing
+        // would fetch <img src=...> URLs from the network.
+        textFormat: Text.PlainText
         color: entry.isEmpty
           ? entry.dimColor
           : (entry.highlighted ? Commons.Color.menu.selectedText : entry.foregroundColor)
